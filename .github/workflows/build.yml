@@ -15,55 +15,45 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project
+      - name: Find project ZIP
         run: |
-          unzip -o X-NullCat-Parent.zip -d project
-          ls -la project
+          ZIP_FILE=$(find . -maxdepth 3 -type f -iname '*Parentt*.zip' ! -path './.git/*' | head -n 1)
 
-      - name: Find Firebase configuration
-        run: |
-          mkdir -p project/app
-
-          if [ -f "app/google-services.json" ]; then
-            cp app/google-services.json project/app/google-services.json
-          elif [ -f "google-services.json" ]; then
-            cp google-services.json project/app/google-services.json
-          elif [ -f "project/app/google-services.json" ]; then
-            echo "Firebase config already exists"
-          else
-            echo "ERROR: google-services.json tidak ditemukan"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ZIP Parentt tidak ditemukan"
+            find . -maxdepth 3 -type f
             exit 1
           fi
 
-      - name: Enable Firebase plugin
+          echo "ZIP ditemukan: $ZIP_FILE"
+          mkdir -p project
+          unzip -o "$ZIP_FILE" -d project
+
+      - name: Locate Android project
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          GRADLE_FILE=$(find project -name settings.gradle -o -name settings.gradle.kts | head -n 1)
 
-          root = Path("project/build.gradle")
-          app = Path("project/app/build.gradle")
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "File settings.gradle tidak ditemukan"
+            find project -maxdepth 4 -type f
+            exit 1
+          fi
 
-          a = root.read_text()
-          marker = "id 'com.android.application' version '8.5.2' apply false"
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project ditemukan: $PROJECT_DIR"
 
-          if "com.google.gms.google-services" not in a:
-              assert marker in a, "Plugin Android tidak ditemukan"
-              a = a.replace(
-                  marker,
-                  marker + "\n    id 'com.google.gms.google-services' version '4.4.2' apply false"
-              )
-              root.write_text(a)
+      - name: Add Firebase configuration
+        run: |
+          mkdir -p "$PROJECT_DIR/app"
+          FIREBASE_FILE=$(find . -maxdepth 4 -name google-services.json -type f | head -n 1)
 
-          b = app.read_text()
-          if "com.google.gms.google-services" not in b:
-              marker = "plugins { id 'com.android.application' }"
-              assert marker in b, "Plugin aplikasi tidak ditemukan"
-              b = b.replace(
-                  marker,
-                  "plugins {\n    id 'com.android.application'\n    id 'com.google.gms.google-services'\n}"
-              )
-              app.write_text(b)
-          PY
+          if [ -z "$FIREBASE_FILE" ]; then
+            echo "google-services.json tidak ditemukan"
+            exit 1
+          fi
+
+          cp "$FIREBASE_FILE" "$PROJECT_DIR/app/google-services.json"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -77,12 +67,13 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build APK
-        working-directory: project
-        run: gradle assembleDebug
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: X-NullCat-Parent-APK
-          path: project/app/build/outputs/apk/debug/*.apk
+          path: project/**/build/outputs/apk/debug/*.apk
           
