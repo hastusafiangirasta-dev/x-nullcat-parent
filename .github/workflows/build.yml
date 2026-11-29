@@ -1,3 +1,4 @@
+
 name: Build X-NullCat Parent
 
 on:
@@ -14,6 +15,11 @@ jobs:
       - name: Extract project ZIP
         run: unzip -o X-NullCat-Parent.zip -d project
 
+      - name: Add Firebase configuration
+        run: |
+          mkdir -p project/app
+          cp app/google-services.json project/app/google-services.json
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,6 +29,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Configure Firebase plugin
+        run: |
+          sed -i "/id 'com.android.application' version '8.5.2' apply false/a\\    id 'com.google.gms.google-services' version '4.4.2' apply false" project/build.gradle
+          sed -i "s/id 'com.android.application'/id 'com.android.application'\\n    id 'com.google.gms.google-services'/" project/app/build.gradle
+
       - name: Build APK
         working-directory: project
         run: gradle assembleDebug
@@ -31,3 +42,4 @@ jobs:
         with:
           name: X-NullCat-Parent-APK
           path: project/app/build/outputs/apk/debug/*.apk
+          
