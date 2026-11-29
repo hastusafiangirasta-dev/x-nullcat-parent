@@ -15,10 +15,31 @@ jobs:
       - name: Extract project ZIP
         run: unzip -o X-NullCat-Parent.zip -d project
 
-      - name: Add Firebase configuration
+      - name: Copy Firebase configuration
         run: |
           mkdir -p project/app
           cp app/google-services.json project/app/google-services.json
+
+      - name: Enable Firebase Google Services plugin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("project/build.gradle")
+          app = Path("project/app/build.gradle")
+
+          a = root.read_text()
+          old_root = "id 'com.android.application' version '8.5.2' apply false"
+          new_root = old_root + "\n    id 'com.google.gms.google-services' version '4.4.2' apply false"
+          assert old_root in a, "Plugin Android tidak ditemukan"
+          root.write_text(a.replace(old_root, new_root, 1))
+
+          b = app.read_text()
+          old_app = "plugins { id 'com.android.application' }"
+          new_app = "plugins {\n    id 'com.android.application'\n    id 'com.google.gms.google-services'\n}"
+          assert old_app in b, "Blok plugin aplikasi tidak ditemukan"
+          app.write_text(b.replace(old_app, new_app, 1))
+          PY
 
       - uses: actions/setup-java@v4
         with:
@@ -28,11 +49,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-
-      - name: Configure Firebase plugin
-        run: |
-          sed -i "/id 'com.android.application' version '8.5.2' apply false/a\\    id 'com.google.gms.google-services' version '4.4.2' apply false" project/build.gradle
-          sed -i "s/id 'com.android.application'/id 'com.android.application'\\n    id 'com.google.gms.google-services'/" project/app/build.gradle
 
       - name: Build APK
         working-directory: project
