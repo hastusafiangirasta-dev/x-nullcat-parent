@@ -4,23 +4,38 @@ name: Build X-NullCat Parent
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Extract project ZIP
-        run: unzip -o X-NullCat-Parent.zip -d project
+      - name: Extract Android project
+        run: |
+          unzip -o X-NullCat-Parent.zip -d project
+          ls -la project
 
-      - name: Copy Firebase configuration
+      - name: Find Firebase configuration
         run: |
           mkdir -p project/app
-          cp app/google-services.json project/app/google-services.json
 
-      - name: Enable Firebase Google Services plugin
+          if [ -f "app/google-services.json" ]; then
+            cp app/google-services.json project/app/google-services.json
+          elif [ -f "google-services.json" ]; then
+            cp google-services.json project/app/google-services.json
+          elif [ -f "project/app/google-services.json" ]; then
+            echo "Firebase config already exists"
+          else
+            echo "ERROR: google-services.json tidak ditemukan"
+            exit 1
+          fi
+
+      - name: Enable Firebase plugin
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -29,24 +44,35 @@ jobs:
           app = Path("project/app/build.gradle")
 
           a = root.read_text()
-          old_root = "id 'com.android.application' version '8.5.2' apply false"
-          new_root = old_root + "\n    id 'com.google.gms.google-services' version '4.4.2' apply false"
-          assert old_root in a, "Plugin Android tidak ditemukan"
-          root.write_text(a.replace(old_root, new_root, 1))
+          marker = "id 'com.android.application' version '8.5.2' apply false"
+
+          if "com.google.gms.google-services" not in a:
+              assert marker in a, "Plugin Android tidak ditemukan"
+              a = a.replace(
+                  marker,
+                  marker + "\n    id 'com.google.gms.google-services' version '4.4.2' apply false"
+              )
+              root.write_text(a)
 
           b = app.read_text()
-          old_app = "plugins { id 'com.android.application' }"
-          new_app = "plugins {\n    id 'com.android.application'\n    id 'com.google.gms.google-services'\n}"
-          assert old_app in b, "Blok plugin aplikasi tidak ditemukan"
-          app.write_text(b.replace(old_app, new_app, 1))
+          if "com.google.gms.google-services" not in b:
+              marker = "plugins { id 'com.android.application' }"
+              assert marker in b, "Plugin aplikasi tidak ditemukan"
+              b = b.replace(
+                  marker,
+                  "plugins {\n    id 'com.android.application'\n    id 'com.google.gms.google-services'\n}"
+              )
+              app.write_text(b)
           PY
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
@@ -54,7 +80,8 @@ jobs:
         working-directory: project
         run: gradle assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: X-NullCat-Parent-APK
           path: project/app/build/outputs/apk/debug/*.apk
